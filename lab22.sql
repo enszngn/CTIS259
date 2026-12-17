@@ -87,29 +87,34 @@ begin
 end;
 /
 
+select * from driver;
 create or replace function team_driver_age_average(team_id in varchar2) return number
 is
+    No_Team_Members exception;
     total_age integer := 0;
     avg_age number := 0;
     driver_age number(2);
+    cursor mycursor is
+        select to_number(trunc((sysdate - birthdate) / 365))
+        into driver_age
+        from driver where id = team_id; 
 begin
-    select to_number(trunc((sysdate - birthdate) / 365))
-    into driver_age
-    from driver where id = team_id;
-    
-    total_age := total_age + 1;
-    avg_age := avg_age + driver_age;
+    open mycursor;
+    loop
+        fetch mycursor into driver_age;
+        exit when mycursor%notfound;
+        total_age := total_age + 1;
+        avg_age := avg_age + driver_age;
+    end loop;
+    close mycursor;
+    if total_age = 0 then
+        raise No_Team_Members;
+    end if;
     avg_age := avg_age / total_age;
     return avg_age;
     exception
-        when too_many_rows then
-            dbms_output.put_line('Cannot calculate the average. There are many rows.');
-            return  -1;
-        when no_data_found then
-            dbms_output.put_line('Cannot calculate the average. There is no such team.');
-            return -1;
-        when zero_divide then
-            dbms_output.put_line('Cannot calculate the average. Divide by 0 occurred.');
+        when No_Team_Members then
+            dbms_output.put_line('Cannot calculate the average. No team members found.');
             return -1;
 end;
 /
@@ -117,7 +122,38 @@ end;
 declare
     avg_age number;
 begin
-    avg_age := team_driver_age_average('T2');
+    avg_age := team_driver_age_average('T55');
     dbms_output.put_line('Average of the team is ' || avg_age);
 end;
 /
+
+alter table team
+add numberofdrivers number(2);
+desc team;
+
+select * from team;
+select * from driver;
+
+create or replace procedure update_numberofdrivers
+is
+    cursor team_cur is
+        select t.id, count(d.name) cnt
+        from team t left outer join driver d
+            on t.id = d.id
+        group by id;
+begin
+    for team_rec in team_cur
+    loop
+        update team
+        set numberofdrivers = team_rec.cnt
+        where id = team_rec.id;
+    end loop;
+    commit;
+end;
+/
+
+begin
+    update_numberofdrivers;
+end;
+/
+select * from team;
